@@ -181,4 +181,4 @@ the two cannot be told apart. This is the reason that definition is secondary.
 - `similar_items` is not measured by this method. 0005 adds an exam for it, using the first
   product each user viewed.
 - The test period has no code path in the evaluation runner. Adding one is a deliberate
-  step in Phase 6.
+  step in Phase 6. Added as `--period test` in 0011, which has the final results.

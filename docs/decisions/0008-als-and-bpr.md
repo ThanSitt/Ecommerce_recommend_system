@@ -264,7 +264,7 @@ quarters of the file. Not done now: it changes the handover interface.
 - **Optimistic, like 0006.** 18 ALS and 9 BPR settings were tried on validation, and about 25
   for item-to-item. ALS's lead (about 0.02) is small enough that choosing settings on this same
   period could account for part of it, so the sealed test may not repeat it. The test period
-  decides in Phase 6.
+  decides in Phase 6: see 0011.
 - **It predicts browsing, not persuasion**, as recorded in 0006, and that holds for ALS too
   (see Checks). A hit means the shopper touched the product anyway; nobody was shown it.
 - **BPR was tuned less than ALS** (9 settings against 18), and only in the library's form.

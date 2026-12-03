@@ -43,15 +43,16 @@ MODELS: dict[str, type[Recommender]] = {
 }
 
 
-def prepare(dataset: str) -> PreparedData:
+def prepare(dataset: str, final: bool = False) -> PreparedData:
+    """`final`: train on everything before the test period, to score it (Phase 6)."""
     if dataset == "retailrocket":
-        return prepare_retailrocket(RETAILROCKET)
+        return prepare_retailrocket(RETAILROCKET, final=final)
     if dataset == "fixture":
         # Looser filter than Retailrocket, whose settings keep only 32 of the 739 visitors here.
         events, _ = load_retailrocket(FIXTURE)
         return prepare_events(
             events, RETAILROCKET_VALIDATION_START, RETAILROCKET_TEST_START,
-            min_items_per_user=2, min_users_per_item=2,
+            min_items_per_user=2, min_users_per_item=2, final=final,
         )
     raise ValueError(f"unknown dataset: {dataset}")
 

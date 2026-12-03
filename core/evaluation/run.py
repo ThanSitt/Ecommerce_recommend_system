@@ -1,8 +1,9 @@
-"""Score models on the validation period and print the results table.
+"""Score models on a held-out period and print the results table.
 
     python -m core.evaluation.run --model popular
     python -m core.evaluation.run --model random popular
     python -m core.evaluation.run --model popular --dataset fixture
+    python -m core.evaluation.run --compare als item-to-item
 
 Each model is trained on the training grid, asked for 10 recommendations per scored
 user, and marked against the answer key. Scores are averages over the scored users.
@@ -13,14 +14,19 @@ The personal exam tests `recommend_for_user`. Their scores cover different users
 cannot be compared with each other; compare models within one exam. See docs/decisions/0004,
 0005 and 0006.
 
-Only the validation period is ever scored here. The test period stays sealed until the
-final run (Phase 6), so it cannot be opened by accident while tuning.
+`--compare A B` adds the paired difference A minus B on the product page exam: the 95%
+range of the per-user differences, as in the deployment gate (docs/decisions/0009).
+
+The validation period is the default and the only one to tune on. `--period test` scores
+the sealed test period, once, for the final results (docs/decisions/0011): the models are
+then trained on everything before it, the validation period included. Nothing may be tuned
+after that run.
 """
 
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from core.evaluation.answer_key import (
     ANY_INTERACTION,
@@ -43,6 +49,9 @@ from core.training.train import MODELS, fit_fallback, prepare
 HITS = {"any": ANY_INTERACTION, "cart or purchase": CART_OR_PURCHASE}
 PERSONAL = "personal"
 PRODUCT_PAGE = "product page"
+VALIDATION = "validation"
+TEST = "test"
+METRICS = {"recall": "Recall@10", "ndcg": "NDCG@10", "precision": "Precision@10"}
 
 
 @dataclass
@@ -63,6 +72,43 @@ class Results:
     # Share of scored users whose list came from the fallback, not the model. Part of the
     # score, as on the live site, so it has to be visible.
     fallback_share: float = 0.0
+    # The users scored, and each one's score per metric in that order, for pairing two
+    # models' results (paired_difference).
+    scored: list[str] = field(default_factory=list, repr=False)
+    scores: dict[str, list[float]] = field(default_factory=dict, repr=False)
+
+
+@dataclass
+class Difference:
+    """`first` minus `second`, user by user, on one exam and one kind of hit."""
+
+    first: str
+    second: str
+    exam: str
+    hits: str
+    metric: str
+    difference: float
+    difference_range: tuple[float, float]
+
+
+def paired_difference(first: Results, second: Results, metric: str) -> Difference:
+    """The paired comparison: the average and 95% range of the per-user differences.
+
+    Both models face the same users, so this range is tighter than the two models' own
+    ranges side by side. A range that does not include 0 is a measurable difference.
+    """
+    if (first.exam, first.hits) != (second.exam, second.hits) or first.scored != second.scored:
+        raise ValueError("only results from the same exam, hits and users can be paired")
+    difference = [a - b for a, b in zip(first.scores[metric], second.scores[metric], strict=True)]
+    return Difference(
+        first=first.model,
+        second=second.model,
+        exam=first.exam,
+        hits=first.hits,
+        metric=metric,
+        difference=_mean(difference),
+        difference_range=bootstrap_range(difference),
+    )
 
 
 def evaluate(
@@ -161,6 +207,8 @@ def _mark(
         ndcg=_mean(scores["ndcg"]),
         ndcg_range=bootstrap_range(scores["ndcg"]),
         coverage=catalogue_coverage(lists.values(), model.metadata.n_items),
+        scored=list(lists),
+        scores=scores,
     )
 
 
@@ -168,15 +216,20 @@ def _mean(values: list[float]) -> float:
     return sum(values) / len(values)
 
 
-def run(dataset: str, models: list[str]) -> list[Results]:
-    prepared = prepare(dataset)
-    grid, validation = prepared.grid, prepared.validation
+def run(dataset: str, models: list[str], period: str = VALIDATION) -> list[Results]:
+    """Train each model and score it on `period`: VALIDATION, or TEST for the final run."""
+    if period not in (VALIDATION, TEST):
+        raise ValueError(f"unknown period {period!r}; choose {VALIDATION!r} or {TEST!r}")
+    final = period == TEST
+    prepared = prepare(dataset, final=final)
+    grid = prepared.grid
+    future = prepared.test if final else prepared.validation
     page_keys = _with_users(PRODUCT_PAGE, {
-        hits: build_product_page_key(prepared.train_all, validation, types)
+        hits: build_product_page_key(prepared.train_all, future, types)
         for hits, types in HITS.items()
     })
     personal_keys = _with_users(PERSONAL, {
-        hits: build_answer_key(grid, validation, types) for hits, types in HITS.items()
+        hits: build_answer_key(grid, future, types) for hits, types in HITS.items()
     })
     fallback = fit_fallback(dataset, grid)
 
@@ -220,12 +273,54 @@ def _with_range(value: float, bounds: tuple[float, float]) -> str:
     return f"{value:.4f} ({bounds[0]:.4f}-{bounds[1]:.4f})"
 
 
+def compare(results: list[Results], first: str, second: str) -> list[Difference]:
+    """`first` minus `second` on every product page row, for Recall@10 and NDCG@10."""
+    rows = {(r.model, r.hits): r for r in results if r.exam == PRODUCT_PAGE}
+    return [
+        paired_difference(rows[first, hits], rows[second, hits], metric)
+        for hits in HITS
+        if (first, hits) in rows and (second, hits) in rows
+        for metric in ("recall", "ndcg")
+    ]
+
+
+def format_differences(differences: list[Difference]) -> str:
+    lines = [
+        "| comparison | exam | hits | metric | difference |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for d in differences:
+        lines.append(
+            f"| {d.first} minus {d.second} | {d.exam} | {d.hits} | {METRICS[d.metric]} "
+            f"| {d.difference:+.4f} ({d.difference_range[0]:+.4f} to "
+            f"{d.difference_range[1]:+.4f}) |"
+        )
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--model", nargs="+", choices=sorted(MODELS), default=sorted(MODELS))
     parser.add_argument("--dataset", choices=["fixture", "retailrocket"], default="retailrocket")
+    parser.add_argument(
+        "--period", choices=[VALIDATION, TEST], default=VALIDATION,
+        help="test: the final, one-time scoring of the sealed test period (Phase 6)",
+    )
+    parser.add_argument(
+        "--compare", nargs=2, choices=sorted(MODELS), metavar="MODEL",
+        help="also print the paired difference: first model minus second",
+    )
     args = parser.parse_args(argv)
-    print(format_table(run(args.dataset, args.model)))
+    models = list(args.model)
+    for name in args.compare or []:
+        if name not in models:
+            models.append(name)
+    print(f"period: {args.period}")
+    results = run(args.dataset, models, args.period)
+    print(format_table(results))
+    if args.compare:
+        print()
+        print(format_differences(compare(results, *args.compare)))
 
 
 if __name__ == "__main__":
