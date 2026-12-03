@@ -12,7 +12,6 @@ const PRODUCTS_QUERY = `#graphql
         title
         handle
         status
-        onlineStoreUrl
         featuredImage { url(transform: { maxWidth: 400 }) altText }
         priceRangeV2 { minVariantPrice { amount currencyCode } }
       }
@@ -23,7 +22,6 @@ type ProductNode = {
   title: string;
   handle: string;
   status: string;
-  onlineStoreUrl: string | null;
   featuredImage: { url: string; altText: string | null } | null;
   priceRangeV2: { minVariantPrice: { amount: string; currencyCode: string } };
 };
@@ -93,9 +91,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
 
   // nodes() keeps the core's order (best first). A deleted product comes back as null;
-  // drafts and products not on the Online Store are dropped, as a shopper can't open them.
+  // drafts and archived products are dropped, as a shopper can't open them.
+  // (Not onlineStoreUrl: Shopify returns null for it while the store has a password page.)
   const products: RecommendedProduct[] = data.nodes
-    .filter((p): p is ProductNode => !!p && p.status === "ACTIVE" && !!p.onlineStoreUrl)
+    .filter((p): p is ProductNode => !!p && p.status === "ACTIVE")
     .map((p) => ({
       title: p.title,
       // Relative, so the link stays on the shop's own domain.
