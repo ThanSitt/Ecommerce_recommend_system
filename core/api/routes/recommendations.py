@@ -34,9 +34,11 @@ def recommendations(
     item_id: str,
     n: int = Query(10, ge=1, le=MAX_N),
     store_id: str = Depends(get_store_id),
-    model: Recommender = Depends(get_model),
+    model: Recommender | None = Depends(get_model),
     fallback: Recommender | None = Depends(get_fallback),
 ) -> RecommendationsResponse:
+    if model is None:
+        return RecommendationsResponse(items=[])
     try:
         results = model.similar_items(item_id, n=n)
     except ColdStartError:

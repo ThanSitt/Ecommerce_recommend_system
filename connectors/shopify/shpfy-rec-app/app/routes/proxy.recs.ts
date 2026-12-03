@@ -3,11 +3,45 @@ import prisma from "../db.server";
 import { logUnknownKey } from "../core-client.server";
 import { authenticate } from "../shopify.server";
 
+// The core returns bare product IDs (the platform-neutral contract); this turns them into
+// what the widget shows. Done here, in the connector, so the core never knows about Shopify.
+const PRODUCTS_QUERY = `#graphql
+  query RecommendedProducts($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Product {
+        title
+        handle
+        status
+        onlineStoreUrl
+        featuredImage { url(transform: { maxWidth: 400 }) altText }
+        priceRangeV2 { minVariantPrice { amount currencyCode } }
+      }
+    }
+  }`;
+
+type ProductNode = {
+  title: string;
+  handle: string;
+  status: string;
+  onlineStoreUrl: string | null;
+  featuredImage: { url: string; altText: string | null } | null;
+  priceRangeV2: { minVariantPrice: { amount: string; currencyCode: string } };
+};
+
+export type RecommendedProduct = {
+  title: string;
+  url: string;
+  image: string | null;
+  imageAlt: string;
+  price: { amount: string; currencyCode: string };
+};
+
 // GET shop.com/apps/recs?item_id=123 arrives here through the App Proxy.
 // The shop's core API key is added here, on the server, so the browser never sees it.
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   // Rejects requests whose signature doesn't match (not forwarded by Shopify).
-  await authenticate.public.appProxy(request);
+  // `admin` is the shop's Admin API client (undefined if the shop has no stored session).
+  const { admin } = await authenticate.public.appProxy(request);
 
   const params = new URL(request.url).searchParams;
   const itemId = params.get("item_id");
@@ -25,7 +59,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     // Installed, but registering with the core failed (it retries on the next
     // afterAuth). The visitor just sees no recommendations.
     console.error(`no core store for ${shop}; showing no recommendations`);
-    return Response.json({ items: [] });
+    return Response.json({ products: [] });
   }
 
   const url = new URL("/v1/recommendations", process.env.CORE_API_URL);
@@ -38,8 +72,38 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   if (!response.ok) {
     console.error(`Core API returned ${response.status} for item ${itemId}`);
     if (response.status === 401) logUnknownKey(registered.shop);
-    return Response.json({ items: [] }, { status: 502 });
+    return Response.json({ products: [] }, { status: 502 });
   }
 
-  return Response.json(await response.json());
+  const { items } = (await response.json()) as { items: string[] };
+  if (items.length === 0) {
+    return Response.json({ products: [] });
+  }
+  if (!admin) {
+    console.error(`no Admin API session for ${shop}; showing no recommendations`);
+    return Response.json({ products: [] });
+  }
+
+  // The core stores the plain number the pixel sends; the Admin API wants the GID.
+  const result = await admin.graphql(PRODUCTS_QUERY, {
+    variables: { ids: items.map((id) => `gid://shopify/Product/${id}`) },
+  });
+  const { data } = (await result.json()) as {
+    data: { nodes: (ProductNode | null)[] };
+  };
+
+  // nodes() keeps the core's order (best first). A deleted product comes back as null;
+  // drafts and products not on the Online Store are dropped, as a shopper can't open them.
+  const products: RecommendedProduct[] = data.nodes
+    .filter((p): p is ProductNode => !!p && p.status === "ACTIVE" && !!p.onlineStoreUrl)
+    .map((p) => ({
+      title: p.title,
+      // Relative, so the link stays on the shop's own domain.
+      url: `/products/${p.handle}`,
+      image: p.featuredImage?.url ?? null,
+      imageAlt: p.featuredImage?.altText ?? p.title,
+      price: p.priceRangeV2.minVariantPrice,
+    }));
+
+  return Response.json({ products });
 };
