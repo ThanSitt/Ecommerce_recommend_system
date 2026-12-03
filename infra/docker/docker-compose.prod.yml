@@ -37,7 +37,8 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://recsys:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/docker/.env}@postgres:5432/recsys
       CORE_ADMIN_KEY: ${CORE_ADMIN_KEY:?set CORE_ADMIN_KEY in infra/docker/.env}
-      MODEL_PATH: /models/current.joblib
+      # Inside the container: the mounted folder below, one sub-folder per store.
+      MODELS_DIR: /models
     volumes:
       # Model files live on the VM, outside git and outside the image. Read-only: the
       # service loads the current model, it never writes one.

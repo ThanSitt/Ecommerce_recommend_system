@@ -18,8 +18,9 @@ class Settings(BaseSettings):
     # Lets a connector create stores (POST /v1/stores). Known only to the core and the
     # connector, never sent to a browser.
     core_admin_key: str
-    # The trained model file the API answers from. Made by core.training.train.
-    model_path: str = "models/current.joblib"
+    # Folder with one sub-folder per store: models/<store_id>/current.joblib,
+    # written by core.training.retrain.
+    models_dir: str = "models"
 
 
 @lru_cache

@@ -6,9 +6,14 @@ Run locally from the repo root:
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import FastAPI
 
 from core.api.routes import events, recommendations, stores
+
+# Without this, Python drops info-level lines from our code (only uvicorn's own show).
+logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="Recommendation core")
 app.include_router(events.router)
