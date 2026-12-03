@@ -3,6 +3,9 @@ import prisma from "../db.server";
 import { logUnknownKey } from "../core-client.server";
 import { authenticate } from "../shopify.server";
 
+// How many products the widget shows.
+const PRODUCTS_SHOWN = 3;
+
 // The core returns bare product IDs (the platform-neutral contract); this turns them into
 // what the widget shows. Done here, in the connector, so the core never knows about Shopify.
 const PRODUCTS_QUERY = `#graphql
@@ -62,6 +65,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   const url = new URL("/v1/recommendations", process.env.CORE_API_URL);
   url.searchParams.set("item_id", itemId);
+  // A few spare, because drafts and deleted products are dropped below.
+  url.searchParams.set("n", String(PRODUCTS_SHOWN + 5));
 
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${registered.coreApiKey}` },
@@ -95,6 +100,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   // (Not onlineStoreUrl: Shopify returns null for it while the store has a password page.)
   const products: RecommendedProduct[] = data.nodes
     .filter((p): p is ProductNode => !!p && p.status === "ACTIVE")
+    .slice(0, PRODUCTS_SHOWN)
     .map((p) => ({
       title: p.title,
       // Relative, so the link stays on the shop's own domain.
