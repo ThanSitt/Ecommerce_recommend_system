@@ -139,6 +139,24 @@ def test_a_rejected_request_is_not_counted_as_answered(client):
     assert sum(recommended_by(source) for source in [MODEL, FALLBACK, NOBODY]) == before
 
 
+def test_a_stores_counts_all_start_at_zero_when_it_is_first_seen(client, monkeypatch):
+    # A new store, so nothing has been counted for it yet in this test run.
+    monkeypatch.setattr(auth, "find_store_id", lambda session, key: "st_brand_new")
+
+    client.get("/v1/recommendations?item_id=100", headers=AUTH)
+
+    def value(name: str, **labels: str) -> float | None:
+        return REGISTRY.get_sample_value(name, {"store_id": "st_brand_new", **labels})
+
+    assert value("recsys_recommendations_total", answered_by=MODEL) == 1
+    # Exist, at 0, rather than missing: a table can show 0% fallback, not "-".
+    assert value("recsys_recommendations_total", answered_by=FALLBACK) == 0
+    assert value("recsys_recommendations_total", answered_by=NOBODY) == 0
+    for event_type in ["view", "cart", "purchase"]:
+        assert value("recsys_events_received_total", event_type=event_type) == 0
+    assert value("recsys_events_duplicates_total") == 0
+
+
 # ---- Events ---------------------------------------------------------------------------
 
 

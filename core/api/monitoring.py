@@ -17,6 +17,7 @@ from __future__ import annotations
 import time
 from collections import Counter as Tally
 from collections.abc import Awaitable, Callable, Iterable
+from typing import get_args
 
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
@@ -28,6 +29,8 @@ from prometheus_client import (
 from starlette.requests import Request
 from starlette.responses import Response
 
+from core.api.schemas import Event
+
 # Otherwise every count gets a second "_created" series (when it started), which nothing
 # here uses and which doubles what Prometheus stores.
 disable_created_metrics()
@@ -36,6 +39,9 @@ disable_created_metrics()
 MODEL = "model"  # the store's model
 FALLBACK = "fallback"  # recent best sellers: the model did not know the product
 NOBODY = "nobody"  # an empty list: the store has no model yet, or the fallback file is missing
+
+ANSWERED_BY = (MODEL, FALLBACK, NOBODY)
+EVENT_TYPES = get_args(Event.model_fields["event_type"].annotation)
 
 # The route label for a request that matched no route, such as a mistyped address.
 UNMATCHED = "unmatched"
@@ -71,14 +77,29 @@ RECOMMENDATIONS = Counter(
 
 def count_events(store_id: str, event_types: Iterable[str], duplicates: int) -> None:
     """Record a saved batch: each event by its type, and how many were duplicates."""
+    _start_counting(store_id)
     for event_type, n in Tally(event_types).items():
         EVENTS.labels(store_id=store_id, event_type=event_type).inc(n)
-    # Also when 0, so a store's duplicate line starts at 0 instead of being missing.
     DUPLICATES.labels(store_id=store_id).inc(duplicates)
 
 
 def count_recommendation(store_id: str, answered_by: str) -> None:
+    _start_counting(store_id)
     RECOMMENDATIONS.labels(store_id=store_id, answered_by=answered_by).inc()
+
+
+def _start_counting(store_id: str) -> None:
+    """Create every count of a store, at 0, the first time the store is seen.
+
+    A count that does not exist yet is missing, not 0: a store that never had a fallback
+    answer would show "-" instead of 0%, and Prometheus could not measure the growth of a
+    count from before it first read it. Creating an existing count again changes nothing.
+    """
+    for event_type in EVENT_TYPES:
+        EVENTS.labels(store_id=store_id, event_type=event_type)
+    DUPLICATES.labels(store_id=store_id)
+    for answered_by in ANSWERED_BY:
+        RECOMMENDATIONS.labels(store_id=store_id, answered_by=answered_by)
 
 
 async def measure_requests(
