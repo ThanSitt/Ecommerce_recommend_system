@@ -13,6 +13,7 @@ from fastapi import APIRouter, Body, Depends
 from sqlalchemy.orm import Session
 
 from core.api.auth import get_store_id
+from core.api.monitoring import count_events
 from core.api.schemas import Event, IngestResponse
 from core.db.events import save_events
 from core.db.session import get_db
@@ -31,4 +32,5 @@ def ingest_events(
 ) -> IngestResponse:
     inserted, duplicates = save_events(session, store_id, events)
     session.commit()
+    count_events(store_id, (event.event_type for event in events), duplicates)
     return IngestResponse(received=len(events), inserted=inserted, duplicates=duplicates)
