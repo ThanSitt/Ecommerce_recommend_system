@@ -1,0 +1,15 @@
+# Grafana's connection to Prometheus, set up on every start (nothing to click).
+# Read-only in the web page, so the settings in git stay the truth.
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    # The dashboard refers to this uid, not to the name.
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    # The compose service name and Prometheus' port, over the private network.
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

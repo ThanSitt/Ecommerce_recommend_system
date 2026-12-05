@@ -1,0 +1,16 @@
+# Loads every dashboard file in infra/monitoring/grafana/dashboards/ on start.
+# To change a dashboard: edit it in Grafana, export it as JSON (Share -> Export), and
+# replace the file in git. Changes saved only in the web page are refused, so git stays
+# the one copy.
+
+apiVersion: 1
+
+providers:
+  - name: recommendation-service
+    folder: Recommendation service
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      # Where docker-compose.prod.yml mounts the dashboards folder.
+      path: /etc/grafana/dashboards

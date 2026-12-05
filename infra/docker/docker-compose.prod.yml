@@ -110,6 +110,34 @@ services:
     depends_on:
       - core
 
+  # Charts from Prometheus' numbers. The data source and the dashboard come from
+  # infra/monitoring/grafana/, so nothing is set up by hand.
+  grafana:
+    image: grafana/grafana:13.3.2
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Used only on Grafana's first start, when it creates its database. To change it
+      # later: docker compose ... exec grafana grafana cli admin reset-admin-password <new>
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in infra/docker/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # No calls home: no usage reports, update checks or news feed.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    ports:
+      # The VM's own address only, never the internet. From a laptop:
+      #   ssh -L 3000:localhost:3000 <vm>, then open http://localhost:3000
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      # Grafana's own database: users and preferences. The dashboard itself is in git.
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
 # Named volumes survive `docker compose down` and rebuilds. `down -v` deletes them:
 # all events, all stores, every shop's registration. Never use -v here.
 volumes:
@@ -119,3 +147,4 @@ volumes:
   caddy_config:
   # Monitoring history. Losing it loses only past charts, nothing the shops depend on.
   prometheus_data:
+  grafana_data:
