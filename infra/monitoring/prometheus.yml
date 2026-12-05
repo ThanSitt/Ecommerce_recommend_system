@@ -1,0 +1,14 @@
+# Prometheus settings, used by infra/docker/docker-compose.prod.yml.
+#
+# Every 15 seconds Prometheus reads the core's /metrics page (core/api/monitoring.py) and
+# stores the numbers with the time. How long they are kept is set in the compose file.
+
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  # The core, by its compose service name, over the private network compose creates.
+  # The page is the default, /metrics. Caddy never forwards it, so it is not public.
+  - job_name: core
+    static_configs:
+      - targets: ["core:8000"]
