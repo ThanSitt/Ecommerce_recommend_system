@@ -5,8 +5,10 @@
 # Start from .env.prod.example. A missing required value stops compose with a message
 # instead of starting with a blank secret.
 #
-# Only caddy publishes ports. core, shopify-app and postgres are reachable only from
-# each other, by service name, on the private network compose creates.
+# Only caddy publishes ports to the internet. core, shopify-app and postgres are reachable
+# only from each other, by service name, on the private network compose creates. The
+# monitoring tools publish on 127.0.0.1 only: reachable from the VM itself, so from a laptop
+# only through an SSH tunnel.
 
 name: recsys
 
@@ -87,6 +89,27 @@ services:
       timeout: 3s
       retries: 10
 
+  # Reads the core's /metrics page every 15 seconds and keeps the history
+  # (infra/monitoring/prometheus.yml). Only reads: if it stops, the shops notice nothing.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # 30 days of history, and never more than 1 GB of disk, whichever comes first.
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=1GB
+    ports:
+      # The VM's own address only, never the internet. From a laptop:
+      #   ssh -L 9090:localhost:9090 <vm>, then open http://localhost:9090
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - core
+
 # Named volumes survive `docker compose down` and rebuilds. `down -v` deletes them:
 # all events, all stores, every shop's registration. Never use -v here.
 volumes:
@@ -94,3 +117,5 @@ volumes:
   shopify_data:
   caddy_data:
   caddy_config:
+  # Monitoring history. Losing it loses only past charts, nothing the shops depend on.
+  prometheus_data:
