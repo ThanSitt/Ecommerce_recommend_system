@@ -127,7 +127,8 @@ cp .env.example .env        # then fill in values
 docker compose -f infra/docker/docker-compose.yml up   # full stack locally
 pytest                                                 # tests
 python -m core.training.train --dataset retailrocket   # train
-python -m core.evaluation.run --model als              # evaluate
+python -m core.evaluation.run --model als              # evaluate on the validation period
+python -m core.evaluation.run --period test            # final results: run once (docs/decisions/0011)
 python -m core.training.retrain --all                  # retrain every store, behind the gate
 ```
 

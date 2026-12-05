@@ -7,10 +7,24 @@ import pandas as pd
 import pytest
 
 from core.data.interactions import build_interactions
-from core.evaluation.answer_key import build_answer_key, build_product_page_key
-from core.evaluation.run import PRODUCT_PAGE, evaluate, evaluate_product_page, main
+from core.evaluation.answer_key import (
+    ANY_INTERACTION,
+    build_answer_key,
+    build_product_page_key,
+)
+from core.evaluation.run import (
+    PRODUCT_PAGE,
+    TEST,
+    Results,
+    evaluate,
+    evaluate_product_page,
+    main,
+    paired_difference,
+    run,
+)
 from core.models.base import ColdStartError
 from core.models.baselines import MostPopularRecommender
+from core.training.train import prepare
 
 
 def events_from(pairs: list[tuple[str, str]], day: str) -> pd.DataFrame:
@@ -195,3 +209,81 @@ def test_command_can_score_als_and_bpr(capsys):
     for name in ["als", "bpr"]:
         assert f"| {name} | product page | any |" in table
         assert f"| {name} | personal | any |" in table
+
+
+def scored(model: str, recall: list[float], hits: str = "any", users=None) -> Results:
+    """Results with only what pairing needs: the users and their Recall@10."""
+    return Results(
+        model=model, exam=PRODUCT_PAGE, hits=hits, users=len(recall),
+        precision=0.0, precision_range=(0.0, 0.0),
+        recall=sum(recall) / len(recall), recall_range=(0.0, 0.0),
+        ndcg=0.0, ndcg_range=(0.0, 0.0), coverage=0.0,
+        scored=users or [f"u{i}" for i in range(len(recall))],
+        scores={"recall": recall},
+    )
+
+
+def test_paired_difference_worked_out_by_hand():
+    # Same users; the first model hits one more of them: +1 out of 4 users.
+    difference = paired_difference(
+        scored("first", [1.0, 0.0, 1.0, 0.0]), scored("second", [0.0, 0.0, 1.0, 0.0]), "recall"
+    )
+    assert (difference.first, difference.second) == ("first", "second")
+    assert difference.difference == pytest.approx(0.25)
+    low, high = difference.difference_range
+    assert 0.0 <= low <= 0.25 <= high <= 1.0
+
+
+def test_identical_scores_differ_by_exactly_nothing():
+    same = [1.0, 0.0, 0.5]
+    difference = paired_difference(scored("a", same), scored("b", same), "recall")
+    assert difference.difference == 0.0
+    assert difference.difference_range == (0.0, 0.0)
+
+
+def test_results_for_different_users_cannot_be_paired():
+    with pytest.raises(ValueError, match="paired"):
+        paired_difference(
+            scored("a", [1.0, 0.0]), scored("b", [1.0, 0.0], users=["x", "y"]), "recall"
+        )
+    with pytest.raises(ValueError, match="paired"):
+        paired_difference(
+            scored("a", [1.0]), scored("b", [1.0], hits="cart or purchase"), "recall"
+        )
+
+
+def test_command_prints_the_paired_difference(capsys):
+    main(["--dataset", "fixture", "--model", "popular", "--compare", "item-to-item", "popular"])
+    out = capsys.readouterr().out
+    # The compared model is scored even though only popular was asked for.
+    assert "| item-to-item | product page | any |" in out
+    assert "| item-to-item minus popular | product page | any | Recall@10 |" in out
+    assert "| item-to-item minus popular | product page | any | NDCG@10 |" in out
+
+
+def test_test_period_is_scored_only_when_asked(capsys):
+    main(["--dataset", "fixture", "--model", "popular"])
+    assert capsys.readouterr().out.startswith("period: validation")
+    main(["--dataset", "fixture", "--model", "popular", "--period", "test"])
+    out = capsys.readouterr().out
+    assert out.startswith("period: test")
+    assert "| popular | product page | any |" in out
+
+
+def test_test_period_run_scores_test_users_with_validation_in_training():
+    prepared = prepare("fixture", final=True)
+    # Trained on everything before the test period, and scored on the test period.
+    assert prepared.grid.events_to >= pd.Timestamp("2015-08-21", tz="UTC")
+    assert prepared.grid.events_to < pd.Timestamp("2015-09-04", tz="UTC")
+    expected = build_product_page_key(prepared.train_all, prepared.test, ANY_INTERACTION)
+
+    page = next(
+        r for r in run("fixture", ["popular"], TEST)
+        if r.exam == PRODUCT_PAGE and r.hits == "any"
+    )
+    assert page.users == len(expected.relevant) > 0
+
+
+def test_an_unknown_period_is_refused():
+    with pytest.raises(ValueError, match="unknown period"):
+        run("fixture", ["popular"], "tset")

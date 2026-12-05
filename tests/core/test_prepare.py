@@ -87,6 +87,38 @@ def test_report_and_grid_agree():
     assert prepared.filter_report.events_after == 2
 
 
+def test_final_mode_trains_on_the_validation_period_too():
+    events = events_from([
+        ("a", "x", TRAIN_DAY),
+        ("b", "y", VALIDATION_DAY),
+        ("c", "z", TEST_DAY),
+    ])
+    prepared = prepare(events, final=True)
+
+    assert prepared.grid.user_ids == ["a", "b"]
+    assert prepared.train_all["user_id"].tolist() == ["a", "b"]
+    # Its events are training events now, so there is nothing left to score in it.
+    assert prepared.validation.empty
+    assert list(prepared.validation.columns) == list(events.columns)
+    assert prepared.test["user_id"].tolist() == ["c"]
+
+
+def test_final_mode_filters_on_training_and_validation_but_not_test():
+    # y has 1 user in training and 1 more in validation: with min 2 it survives only in
+    # final mode. z has 1 user before the test and 2 in it, so it must go either way.
+    events = events_from([
+        ("a", "x", TRAIN_DAY), ("b", "x", TRAIN_DAY),
+        ("a", "y", TRAIN_DAY), ("b", "y", VALIDATION_DAY),
+        ("a", "z", VALIDATION_DAY), ("c", "z", TEST_DAY), ("d", "z", TEST_DAY),
+    ])
+
+    assert "y" not in prepare(events, min_users_per_item=2).grid.item_index
+    final = prepare(events, min_users_per_item=2, final=True)
+    assert "y" in final.grid.item_index
+    assert "z" not in final.grid.item_index
+    assert final.grid.events_to < TEST_START
+
+
 def test_whole_pipeline_on_the_committed_fixture():
     # Looser than the Retailrocket settings, which keep only 32 of the fixture's 739 visitors
     # (the small-store problem, Phase 5).
