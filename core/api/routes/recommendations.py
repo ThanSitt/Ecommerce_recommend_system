@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from core.api.auth import get_store_id
 from core.api.model import get_fallback, get_model
+from core.api.monitoring import FALLBACK, MODEL, NOBODY, count_recommendation
 from core.models.base import ColdStartError, Recommender
 
 MAX_N = 50
@@ -38,15 +39,20 @@ def recommendations(
     fallback: Recommender | None = Depends(get_fallback),
 ) -> RecommendationsResponse:
     if model is None:
+        count_recommendation(store_id, NOBODY)
         return RecommendationsResponse(items=[])
     try:
         results = model.similar_items(item_id, n=n)
+        answered_by = MODEL
     except ColdStartError:
         if fallback is None:
             # Nothing to show, but no reason to fail the page. Logged because it means
             # the fallback file is missing, which training should have written.
             logger.warning("no fallback file; returning no recommendations")
             results = []
+            answered_by = NOBODY
         else:
             results = fallback.similar_items(item_id, n=n)
+            answered_by = FALLBACK
+    count_recommendation(store_id, answered_by)
     return RecommendationsResponse(items=[item for item, _score in results])

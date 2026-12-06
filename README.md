@@ -142,6 +142,22 @@ measurably worse than the model the store has now, is it copied to
 qualifies is served best sellers. Every run keeps its files and a `report.json` in
 `models/<store_id>/runs/<run>/`. See [docs/decisions/0009](docs/decisions/0009-retraining-and-deployment-gate.md).
 
+### Monitoring
+
+The core publishes counts at `/metrics` (requests, response times, events, and what answered
+each recommendation). On the VM, Prometheus reads them every 15 seconds and Grafana draws the
+"Recommendation service" dashboard. Neither is reachable from the internet; open them through
+SSH:
+
+```bash
+ssh -L 3000:localhost:3000 <vm>   # Grafana:    http://localhost:3000 (user admin)
+ssh -L 9090:localhost:9090 <vm>   # Prometheus: http://localhost:9090
+```
+
+The dashboard lives in `infra/monitoring/grafana/dashboards/`. Changes made in the web page
+cannot be saved: export the dashboard as JSON and replace the file in git. See
+[docs/decisions/0012](docs/decisions/0012-monitoring.md).
+
 ## Data setup
 
 Datasets are not committed — they are large and `data/` is gitignored.
