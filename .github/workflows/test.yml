@@ -1,0 +1,30 @@
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          # Keeps downloaded packages between runs; refreshed when a requirements file changes.
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            connectors/shopify/requirements.txt
+
+      # requirements-dev.txt includes requirements.txt and the test tools.
+      - run: pip install -r requirements-dev.txt
+
+      - run: pytest
