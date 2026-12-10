@@ -62,3 +62,6 @@ Thumbs.db
 # Monitoring volumes
 infra/monitoring/data/
 scripts/seed_demo_events.py
+
+results/
+tests/load/items.txt
