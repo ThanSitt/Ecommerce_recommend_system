@@ -2,13 +2,15 @@
 
 Each store is served the files in its own folder, models/<store_id>/, written by
 core.training.retrain. A file is read once, on the first request that needs it, and kept in
-memory; every later request reuses it. A new model file is picked up on restart.
+memory; every later request reuses it. When a file is replaced, the
+next request loads the new one; no restart is needed.
 """
 
 from __future__ import annotations
 
 import logging
-from functools import lru_cache
+from pathlib import Path
+from threading import Lock
 
 from fastapi import Depends
 
@@ -20,9 +22,27 @@ from core.models.loading import current_model_path, fallback_path, load_model
 logger = logging.getLogger(__name__)
 
 
-@lru_cache
-def _load(path: str) -> Recommender:
-    return load_model(path)
+# For each file: when it last changed, and the model loaded from it.
+_loaded: dict[Path, tuple[int, Recommender]] = {}
+_lock = Lock()
+
+
+def _load(path: Path) -> Recommender:
+    changed_at = path.stat().st_mtime_ns
+    cached = _loaded.get(path)
+    if cached is None or cached[0] != changed_at:
+        logger.info("MODEL %s: new file, WAITING for the lock", path.name)
+        with _lock:  # only one request loads; the others wait here
+            # Check again: another request may have loaded it while this one waited.
+            cached = _loaded.get(path)
+            if cached is None or cached[0] != changed_at:
+                logger.info("MODEL %s: LOADING", path.name)
+                cached = (changed_at, load_model(path))
+                _loaded[path] = cached
+                logger.info("MODEL %s: LOADED", path.name)
+            else:
+                logger.info("MODEL %s: already loaded by another request", path.name)
+    return cached[1]
 
 
 def get_model(
@@ -34,7 +54,7 @@ def get_model(
     logger.info("store %s: model path %s", store_id, path)
     if not path.is_file():
         return None
-    return _load(str(path))
+    return _load(path)
 
 
 def get_fallback(
@@ -47,4 +67,4 @@ def get_fallback(
     logger.info("store %s: fallback path %s", store_id, path)
     if not path.is_file():
         return None
-    return _load(str(path))
+    return _load(path)
