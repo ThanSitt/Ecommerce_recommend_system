@@ -79,11 +79,11 @@ corrupt time-based splits invisibly.
 
 Neither platform delivers all three event types through one mechanism.
 
-| Event      | Shopify                        | WooCommerce                      |
-| ---------- | ------------------------------ | -------------------------------- |
-| `view`     | Web Pixel (browser)            | plugin hook (server)             |
-| `cart`     | Web Pixel, or cart webhook¹    | `woocommerce_add_to_cart`        |
-| `purchase` | `orders/create` webhook        | `woocommerce_thankyou` / webhook |
+| Event      | Shopify                     | WooCommerce                      |
+| ---------- | --------------------------- | -------------------------------- |
+| `view`     | Web Pixel (browser)         | plugin hook (server)             |
+| `cart`     | Web Pixel, or cart webhook¹ | `woocommerce_add_to_cart`        |
+| `purchase` | `orders/create` webhook     | `woocommerce_thankyou` / webhook |
 
 ¹ Cart webhooks deliver whole cart state, so the connector must diff to find what was
 added.
@@ -95,23 +95,22 @@ late on low-traffic stores.
 
 ## Layout
 
-| Path                 | Contents                                              |
-| -------------------- | ----------------------------------------------------- |
-| `core/api/`          | FastAPI service: event ingestion, recommendations     |
+| Path                 | Contents                                                      |
+| -------------------- | ------------------------------------------------------------- |
+| `core/api/`          | FastAPI service: event ingestion, recommendations             |
 | `core/models/`       | Recommendation algorithms (baselines, item-to-item, ALS, BPR) |
-| `core/training/`     | Training pipeline, serialisation, deployment gate     |
-| `core/evaluation/`   | Metrics, time-based splits, baseline comparison       |
-| `core/data/`         | Loaders mapping raw datasets into the event schema    |
-| `connectors/`        | Shopify and WooCommerce connectors                    |
-| `infra/`             | Dockerfiles, compose, Prometheus, Grafana             |
-| `.github/workflows/` | CI/CD and scheduled retraining                        |
-| `notebooks/`         | Exploration only — never the production path          |
-| `docs/`              | Architecture notes, decision records, API docs        |
+| `core/training/`     | Training pipeline, serialisation, deployment gate             |
+| `core/evaluation/`   | Metrics, time-based splits, baseline comparison               |
+| `core/data/`         | Loaders mapping raw datasets into the event schema            |
+| `connectors/`        | Shopify and WooCommerce connectors                            |
+| `infra/`             | Dockerfiles, compose, Prometheus, Grafana                     |
+| `.github/workflows/` | CI/CD and scheduled retraining                                |
+| `notebooks/`         | Exploration only — never the production path                  |
+| `docs/`              | Architecture notes, decision records, API docs                |
 
 ## Status
 
-Skeleton only — the directory tree and project config are in place, no code written yet.
-Directories are held by `.gitkeep` files; delete each one as real files land.
+Service runs in production on a Azure VM
 
 ## Getting started
 
