@@ -17,8 +17,8 @@ services:
     image: caddy:2
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      - '80:80'
+      - '443:443'
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in infra/docker/.env}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in infra/docker/.env}
@@ -49,11 +49,45 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)",
+        ]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 30s
+
+  # Weekly retraining: trains a new model for every store, then stops. `profiles` keeps
+  # `up` from starting it; run it with `docker compose ... run --rm retrain`.
+  retrain:
+    # The image the core service builds, so both always run the same code.
+    image: recsys-core
+    pull_policy: never
+    profiles: ['jobs']
+    command:
+      [
+        'python',
+        '-m',
+        'core.training.retrain',
+        '--all',
+        '--models-dir',
+        '/models',
+      ]
+    environment:
+      DATABASE_URL: postgresql+psycopg://recsys:${POSTGRES_PASSWORD}@postgres:5432/recsys
+      CORE_ADMIN_KEY: ${CORE_ADMIN_KEY}
+    volumes:
+      # Writable here, unlike in core: this job is what replaces the models.
+      - ${MODELS_DIR}:/models
+    # At most one of the VM's two CPUs, so the core can keep answering shoppers.
+    cpus: 1
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   shopify-app:
     build:
@@ -84,7 +118,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U recsys -d recsys"]
+      test: ['CMD-SHELL', 'pg_isready -U recsys -d recsys']
       interval: 5s
       timeout: 3s
       retries: 10
@@ -103,7 +137,7 @@ services:
     ports:
       # The VM's own address only, never the internet. From a laptop:
       #   ssh -L 9090:localhost:9090 <vm>, then open http://localhost:9090
-      - "127.0.0.1:9090:9090"
+      - '127.0.0.1:9090:9090'
     volumes:
       - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
@@ -120,16 +154,16 @@ services:
       # Used only on Grafana's first start, when it creates its database. To change it
       # later: docker compose ... exec grafana grafana cli admin reset-admin-password <new>
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in infra/docker/.env}
-      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_ALLOW_SIGN_UP: 'false'
       # No calls home: no usage reports, update checks or news feed.
-      GF_ANALYTICS_REPORTING_ENABLED: "false"
-      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
-      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_NEWS_NEWS_FEED_ENABLED: 'false'
     ports:
       # The VM's own address only, never the internet. From a laptop:
       #   ssh -L 3000:localhost:3000 <vm>, then open http://localhost:3000
-      - "127.0.0.1:3000:3000"
+      - '127.0.0.1:3000:3000'
     volumes:
       - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ../monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
