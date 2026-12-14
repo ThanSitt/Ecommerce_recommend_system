@@ -1,8 +1,5 @@
 import { register } from "@shopify/web-pixels-extension";
 
-// Runs in the shopper's browser, in Shopify's sandbox, on every store that installed the
-// app. Sends the three events we use to our app's /pixel route (app/routes/pixel.ts),
-// which forwards them to the core with that shop's key.
 register(({ analytics, init, settings }) => {
   // Set per shop by the app (activatePixel in app/stores.server.ts).
   const url = `${settings.appUrl}/pixel`;
