@@ -8,10 +8,11 @@ checking happens here; filtering runs after the time split, as for Retailrocket.
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.data.retailrocket import EVENT_COLUMNS
@@ -30,10 +31,16 @@ _ROUNDED_NUMBER = re.compile(r"\d(\.\d+)?[eE]\+\d+")
 
 
 def load_store_events(session: Session, store_id: str) -> pd.DataFrame:
-    """Every event of one store, oldest first."""
+    """One store's events from the last year, oldest first."""
+    newest = session.scalar(
+        select(func.max(EventRow.timestamp)).where(EventRow.store_id == store_id)
+    )
+    if newest is None:
+        return _standardise(pd.DataFrame(columns=EVENT_COLUMNS))
     query = (
         select(*[getattr(EventRow, column) for column in EVENT_COLUMNS])
         .where(EventRow.store_id == store_id)
+        .where(EventRow.timestamp >= newest - timedelta(days=365))
         .order_by(EventRow.timestamp, EventRow.id)
     )
     return _standardise(pd.DataFrame(session.execute(query).all(), columns=EVENT_COLUMNS))
